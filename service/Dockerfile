@@ -1,7 +1,7 @@
 FROM python:3.12-alpine
 
 WORKDIR /app
-COPY server.py .
+COPY server.py history.html ./
 
 ENV JELLYFIN_URL=http://jellyfin:8096 \
     DB_PATH=/data/comments.db \

@@ -9,6 +9,8 @@ services:
       # Docker network; if both containers share a network you can use the
       # Jellyfin container's name instead, e.g. http://jellyfin:8096
       JELLYFIN_URL: http://192.168.100.17:8096
+      # Address people open Jellyfin with, for "Open in Jellyfin" links on the history page
+      JELLYFIN_PUBLIC_URL: https://jellyfin.rexfightme.vip
       DB_PATH: /data/comments.db
       PORT: "8097"
     ports:

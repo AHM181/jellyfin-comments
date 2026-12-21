@@ -1,19 +1,23 @@
 """Builds portainer-stack.yml: a self-contained stack for Portainer's Web editor.
 
-The service code is embedded in an environment variable and run on the stock
-python image, so nothing has to be built or downloaded from GitHub.
-Run this again whenever service/server.py changes.
+The service code and the history page are embedded in environment variables and
+run on the stock python image, so nothing has to be built or downloaded from GitHub.
+Run this again whenever service/server.py or service/history.html changes.
 """
 import pathlib
 
 root = pathlib.Path(__file__).resolve().parent.parent
-code = (root / "service" / "server.py").read_text(encoding="utf-8")
-# Compose treats "$" as a variable; "$$" is a literal dollar sign
-code = code.replace("$", "$$")
-indented = "\n".join(("        " + line) if line else "" for line in code.splitlines())
+
+
+def block(path):
+    text = (root / path).read_text(encoding="utf-8")
+    # Compose treats "$" as a variable; "$$" is a literal dollar sign
+    text = text.replace("$", "$$")
+    return "\n".join(("        " + line) if line else "" for line in text.splitlines())
+
 
 stack = f"""# Jellyfin Comments & Ratings: paste into Portainer > Stacks > Add stack > Web editor.
-# Generated from service/server.py by tools/make_portainer_stack.py; edit those, not this.
+# Generated from service/ by tools/make_portainer_stack.py; edit those files, not this.
 services:
   jellyfin-comments:
     image: python:3.12-alpine
@@ -23,11 +27,15 @@ services:
     environment:
       # Where this container reaches Jellyfin
       JELLYFIN_URL: http://192.168.100.17:8096
+      # Address people open Jellyfin with, for "Open in Jellyfin" links on the history page
+      JELLYFIN_PUBLIC_URL: https://jellyfin.rexfightme.vip
       DB_PATH: /data/comments.db
       PORT: "8097"
       PYTHONUNBUFFERED: "1"
       APP_CODE: |
-{indented}
+{block("service/server.py")}
+      HISTORY_HTML: |
+{block("service/history.html")}
     ports:
       - "8097:8097"
     volumes:

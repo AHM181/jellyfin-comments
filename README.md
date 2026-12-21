@@ -9,6 +9,12 @@ series, season and episode page in the Jellyfin web app:
 - edit and delete your own comments; admins can delete any comment
 - Arabic and other right-to-left text shown correctly
 
+Every comment also saves what it was about (title, show, season and episode number, year and poster), and
+the service has a **history page** at its own address (e.g. `https://comments.rexfightme.vip/`). Any Jellyfin
+user signs in there with their Jellyfin account and sees all comments, newest first, with search and filters
+(shows or movies, person, rated only, one title). They only see comments on titles they're allowed to watch. The
+password is checked by Jellyfin and never stored; the page keeps a 30-day sign-in cookie.
+
 It has two parts:
 
 | Part | What it is |
@@ -45,6 +51,12 @@ All requests send the user's Jellyfin token in the `X-Jellyfin-Token` header.
 | POST | `/items/{itemId}/comments` | `{body, rating?, spoiler?, parentId?}` | replies never carry a rating |
 | PATCH | `/comments/{id}` | `{body?, rating?, spoiler?}` | own comments only |
 | DELETE | `/comments/{id}` | | own comments, or any comment for admins; removes replies too |
+| GET | `/` | | the history page |
+| POST | `/api/login` | `{username, password}` | signs in through Jellyfin, sets the session cookie |
+| POST | `/api/logout` | | ends the session (and the Jellyfin session it opened) |
+| GET | `/api/me` | | who is signed in, and the public Jellyfin address |
+| GET | `/api/history` | | `?offset&limit&q&kind=shows\|movies&user&title&rated=1`; cookie or token |
+| GET | `/img/{itemId}` | | the item's poster, passed through from Jellyfin |
 
 Limits: 4000 characters per comment, 6 posts a minute and 60 an hour per user.
 
@@ -56,6 +68,9 @@ python tests/test_service.py
 
 Runs the service against a fake Jellyfin and checks sign-in, item access, posting, replies, ratings,
 editing, deleting, permissions and rate limits.
+
+`python tests/demo.py` runs a fake Jellyfin with sample comments; open `http://127.0.0.1:18097/` and sign in
+as `demo` / `demo` to try the history page.
 
 `tests/ui-test.html` shows the comment section on a stand-in page with a stand-in service. Serve the
 project folder (`python -m http.server 8099`) and open `http://127.0.0.1:8099/tests/ui-test.html`.

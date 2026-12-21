@@ -26,6 +26,8 @@
 .jfc-head h2 { margin: 0; font-size: 1.8em; }
 .jfc-summary { opacity: .8; font-size: 1em; }
 .jfc-summary .jfc-gold { color: #f5c518; font-weight: 600; }
+.jfc-all { font-size: .85em; color: #00a4dc; text-decoration: none; }
+.jfc-all:hover { text-decoration: underline; }
 .jfc-list { display: flex; flex-direction: column; gap: 1.1em; margin-bottom: 1.6em; }
 .jfc-empty, .jfc-note { opacity: .65; padding: .6em 0; }
 .jfc-c { display: flex; gap: .8em; }
@@ -352,7 +354,8 @@
             section = h('div', { class: 'jfc verticalSection detailVerticalSection padded-left padded-right' },
                 h('div', { class: 'jfc-head' },
                     h('h2', { class: 'sectionTitle', text: 'Comments & Ratings' }),
-                    h('span', { class: 'jfc-summary' })),
+                    h('span', { class: 'jfc-summary' }),
+                    h('a', { class: 'jfc-all', href: API + '/', target: '_blank', rel: 'noopener', text: 'See all comments ↗' })),
                 h('div', { class: 'jfc-list' }, h('div', { class: 'jfc-note', text: 'Loading comments…' })),
                 h('div', { class: 'jfc-compose', hidden: true }));
             section.dataset.itemId = id;

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comments History</title>
+<meta name="color-scheme" content="dark">
+<style>
+  :root {
+    --bg: #101010; --panel: #1b1b1b; --panel-2: #232323; --line: rgba(255,255,255,.09);
+    --text: #e8e8e8; --muted: #9a9a9a; --accent: #00a4dc; --gold: #f5c518; --danger: #ff8a8a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 "Noto Sans", "Segoe UI", system-ui, -apple-system, sans-serif; }
+  a { color: inherit; }
+  button, input, select { font: inherit; color: inherit; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 0 16px 64px; }
+
+  header { position: sticky; top: 0; z-index: 5; background: rgba(16,16,16,.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
+  .brand { font-weight: 700; font-size: 1.15rem; letter-spacing: .01em; }
+  .brand span { color: var(--accent); }
+  .grow { flex: 1; }
+  .who { color: var(--muted); font-size: .9rem; }
+  .btn { border: 0; border-radius: 8px; padding: 8px 14px; background: var(--panel-2); cursor: pointer; font-weight: 600; }
+  .btn:hover { background: #2d2d2d; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: .55; cursor: default; }
+
+  /* sign in */
+  .login { max-width: 380px; margin: 12vh auto 0; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 28px; }
+  .login h1 { margin: 0 0 4px; font-size: 1.4rem; }
+  .login p { margin: 0 0 20px; color: var(--muted); font-size: .92rem; }
+  .field { display: block; margin-bottom: 14px; }
+  .field span { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+  .field input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: #0c0c0c; }
+  .field input:focus, .filters input:focus, .filters select:focus { outline: none; border-color: var(--accent); }
+  .err { color: var(--danger); font-size: .9rem; min-height: 1.4em; margin: 4px 0 10px; }
+
+  /* totals + filters */
+  .totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 24px 0 16px; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 1.5rem; line-height: 1.2; }
+  .tile span { color: var(--muted); font-size: .85rem; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; }
+  .filters input[type=search] { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--panel); }
+  .filters select { padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
+  .seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: none; padding: 8px 12px; cursor: pointer; color: var(--muted); }
+  .seg button.on { background: var(--panel-2); color: var(--text); font-weight: 600; }
+  .check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .92rem; cursor: pointer; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; background: rgba(0,164,220,.15); color: #8fd8f5;
+    border: 1px solid rgba(0,164,220,.35); border-radius: 999px; padding: 4px 6px 4px 12px; font-size: .9rem; }
+  .chip button { border: 0; background: rgba(255,255,255,.1); border-radius: 50%; width: 22px; height: 22px; cursor: pointer; line-height: 1; }
+
+  /* entries */
+  .list { display: flex; flex-direction: column; gap: 12px; }
+  .entry { display: flex; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .poster { flex: 0 0 auto; width: 64px; height: 96px; border-radius: 6px; background: #2a2a2a center/cover no-repeat;
+    display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 1.4rem; }
+  .entry-main { flex: 1; min-width: 0; }
+  .title { font-weight: 700; font-size: 1.02rem; }
+  .title button { border: 0; background: none; padding: 0; cursor: pointer; font-weight: inherit; text-align: start; }
+  .title button:hover { text-decoration: underline; }
+  .sub { color: var(--muted); font-size: .9rem; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; font-size: .9rem; }
+  .meta .name { font-weight: 600; }
+  .meta .stars { color: var(--gold); letter-spacing: .04em; }
+  .meta .time, .meta .reply-to { color: var(--muted); }
+  .body { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+  .spoiler { position: relative; cursor: pointer; border-radius: 6px; }
+  .spoiler .text { filter: blur(6px); user-select: none; }
+  .spoiler::after { content: "Spoiler, click to show"; position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; font-size: .85rem; font-weight: 600; background: rgba(0,0,0,.3); border-radius: 6px; }
+  .foot { display: flex; gap: 16px; margin-top: 10px; font-size: .88rem; color: var(--muted); }
+  .foot a { color: var(--accent); text-decoration: none; }
+  .foot a:hover { text-decoration: underline; }
+  .empty, .note { text-align: center; color: var(--muted); padding: 40px 0; }
+  .more { display: flex; justify-content: center; margin-top: 18px; }
+
+  @media (max-width: 640px) {
+    .totals { grid-template-columns: repeat(2, 1fr); }
+    .poster { width: 48px; height: 72px; }
+    .who { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">Comments <span>History</span></div>
+    <div class="grow"></div>
+    <div class="who" id="who" hidden></div>
+    <button class="btn" id="signout" hidden>Sign out</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <form class="login" id="login" hidden>
+    <h1>Sign in</h1>
+    <p>Use your Jellyfin account. Your password is checked by Jellyfin and isn't stored here.</p>
+    <label class="field"><span>Username</span><input name="username" autocomplete="username" required></label>
+    <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password"></label>
+    <div class="err" id="loginErr"></div>
+    <button class="btn primary" style="width:100%" type="submit">Sign in</button>
+  </form>
+
+  <section id="app" hidden>
+    <div class="totals" id="totals"></div>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search comments, titles or people…" dir="auto">
+      <div class="seg" id="kind">
+        <button type="button" data-kind="" class="on">All</button>
+        <button type="button" data-kind="shows">Shows</button>
+        <button type="button" data-kind="movies">Movies</button>
+      </div>
+      <select id="person"><option value="">Everyone</option></select>
+      <label class="check"><input type="checkbox" id="rated"> Rated only</label>
+      <span id="titleChip"></span>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="more"><button class="btn" id="more" hidden>Load more</button></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const state = { q: '', kind: '', user: '', rated: false, title: null, offset: 0, jellyfinUrl: '' };
+  let loadToken = 0;
+
+  function h(tag, props, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) if (c != null && c !== false) el.append(c);
+    return el;
+  }
+
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method, credentials: 'same-origin',
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) { const e = new Error((data && data.error) || 'Error ' + res.status); e.status = res.status; throw e; }
+    return data;
+  }
+
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  function ago(seconds) {
+    const diff = seconds - Date.now() / 1000;
+    for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]]) {
+      if (Math.abs(diff) >= size) return rtf.format(Math.round(diff / size), unit);
+    }
+    return 'just now';
+  }
+  const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+  const pad = (n) => String(n).padStart(2, '0');
+
+  // "Show", "Show · Season 2", "Show · S2 E5 · Episode name", "Movie (2021)"
+  function describe(item) {
+    const i = item || {};
+    const t = i.type;
+    if (t === 'Episode') {
+      const se = [i.seasonNumber != null ? 'S' + pad(i.seasonNumber) : '', i.episodeNumber != null ? 'E' + pad(i.episodeNumber) : ''].join('');
+      return { title: i.seriesName || 'Unknown show', sub: [se, i.name].filter(Boolean).join(' · '), titleId: i.seriesId };
+    }
+    if (t === 'Season') return { title: i.seriesName || 'Unknown show', sub: i.name || ('Season ' + i.seasonNumber), titleId: i.seriesId };
+    if (t === 'Series') return { title: i.name || 'Unknown show', sub: 'Whole show' + (i.year ? ' · ' + i.year : ''), titleId: null };
+    return { title: (i.name || 'Unknown title') + (i.year ? ' (' + i.year + ')' : ''), sub: t === 'Movie' ? 'Movie' : (t || ''), titleId: null };
+  }
+
+  // ---------------------------------------------------------------- sign in
+  function showLogin() {
+    $('app').hidden = true; $('who').hidden = true; $('signout').hidden = true;
+    $('login').hidden = false;
+    $('login').username.focus();
+  }
+
+  function showApp(me) {
+    state.jellyfinUrl = me.jellyfinUrl;
+    $('login').hidden = true; $('app').hidden = false;
+    $('who').hidden = false; $('who').textContent = 'Signed in as ' + me.user.name;
+    $('signout').hidden = false;
+    reload();
+  }
+
+  $('login').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target, btn = form.querySelector('button');
+    btn.disabled = true; $('loginErr').textContent = '';
+    try {
+      const me = await api('POST', '/api/login', { username: form.username.value, password: form.password.value });
+      form.password.value = '';
+      showApp(me);
+    } catch (err) {
+      $('loginErr').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('signout').addEventListener('click', async () => {
+    await api('POST', '/api/logout').catch(() => {});
+    $('list').replaceChildren();
+    showLogin();
+  });
+
+  // ---------------------------------------------------------------- filters
+  let searchTimer;
+  $('q').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { state.q = $('q').value.trim(); reload(); }, 300);
+  });
+  $('kind').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    $('kind').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    state.kind = b.dataset.kind; reload();
+  });
+  $('person').addEventListener('change', () => { state.user = $('person').value; reload(); });
+  $('rated').addEventListener('change', () => { state.rated = $('rated').checked; reload(); });
+
+  function setTitle(id, name) {
+    state.title = id ? { id, name } : null;
+    $('titleChip').replaceChildren(id ? h('span', { class: 'chip' }, name,
+      h('button', { type: 'button', title: 'Show all titles', 'aria-label': 'Clear title filter', text: '×', onclick: () => setTitle(null) })) : '');
+    reload();
+  }
+
+  // ---------------------------------------------------------------- list
+  function entry(c) {
+    const d = describe(c.item);
+    const poster = h('div', { class: 'poster', text: '🎬' });
+    if (c.item && c.item.posterId) {
+      const img = new Image();
+      img.onload = () => { poster.textContent = ''; poster.style.backgroundImage = 'url("/img/' + c.item.posterId + '")'; };
+      img.src = '/img/' + c.item.posterId;
+    }
+    const titleId = d.titleId || c.itemId;
+    const text = h('span', { class: 'text', text: c.body });
+    const body = h('div', { class: 'body' + (c.spoiler ? ' spoiler' : ''), dir: 'auto' }, text);
+    if (c.spoiler) body.addEventListener('click', () => body.classList.remove('spoiler'), { once: true });
+
+    return h('article', { class: 'entry' },
+      poster,
+      h('div', { class: 'entry-main' },
+        h('div', { class: 'title' }, h('button', { type: 'button', title: 'Only show comments on this title',
+          onclick: () => setTitle(titleId, d.title), text: d.title })),
+        d.sub && h('div', { class: 'sub', text: d.sub }),
+        h('div', { class: 'meta' },
+          h('span', { class: 'name', text: c.userName }),
+          c.rating && h('span', { class: 'stars', title: c.rating + '/5', text: stars(c.rating) }),
+          c.parentUserName && h('span', { class: 'reply-to', text: '↳ replied to ' + c.parentUserName }),
+          h('span', { class: 'time', title: new Date(c.createdAt * 1000).toLocaleString(),
+            text: ago(c.createdAt) + (c.editedAt ? ' · edited' : '') })),
+        body,
+        h('div', { class: 'foot' },
+          c.replyCount ? h('span', { text: c.replyCount + (c.replyCount === 1 ? ' reply' : ' replies') }) : null,
+          h('a', { href: state.jellyfinUrl + '/web/#/details?id=' + c.itemId, target: '_blank', rel: 'noopener',
+            text: 'Open in Jellyfin ↗' }))));
+  }
+
+  function renderTotals(t) {
+    const tile = (n, label) => h('div', { class: 'tile' }, h('b', { text: n.toLocaleString() }), h('span', { text: label }));
+    $('totals').replaceChildren(tile(t.comments, 'comments'), tile(t.ratings, 'ratings'),
+      tile(t.people, t.people === 1 ? 'person' : 'people'), tile(t.titles, 'titles'));
+  }
+
+  function renderPeople(people) {
+    const sel = $('person'), keep = sel.value;
+    sel.replaceChildren(h('option', { value: '', text: 'Everyone' }),
+      ...people.map((p) => h('option', { value: p.id, text: p.name + ' (' + p.count + ')' })));
+    sel.value = keep;
+  }
+
+  async function load(append) {
+    const mine = ++loadToken;
+    const params = new URLSearchParams({ offset: append ? state.offset : 0, limit: 30 });
+    if (state.q) params.set('q', state.q);
+    if (state.kind) params.set('kind', state.kind);
+    if (state.user) params.set('user', state.user);
+    if (state.rated) params.set('rated', '1');
+    if (state.title) params.set('title', state.title.id);
+    if (!append) $('list').replaceChildren(h('div', { class: 'note', text: 'Loading…' }));
+    $('more').disabled = true;
+    let data;
+    try {
+      data = await api('GET', '/api/history?' + params);
+    } catch (err) {
+      if (err.status === 401) return showLogin();
+      if (mine === loadToken) $('list').replaceChildren(h('div', { class: 'note', text: "Couldn't load comments: " + err.message }));
+      return;
+    }
+    if (mine !== loadToken) return;
+    renderTotals(data.totals);
+    renderPeople(data.people);
+    const items = data.comments.map(entry);
+    if (append) $('list').append(...items);
+    else $('list').replaceChildren(...(items.length ? items : [h('div', { class: 'empty', text: 'No comments match.' })]));
+    state.offset = data.nextOffset;
+    $('more').hidden = data.nextOffset == null;
+    $('more').disabled = false;
+  }
+  const reload = () => load(false);
+  $('more').addEventListener('click', () => load(true));
+
+  // ---------------------------------------------------------------- start
+  api('GET', '/api/me').then(showApp).catch(showLogin);
+})();
+</script>
+</body>
+</html>
