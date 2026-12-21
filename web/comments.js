@@ -351,7 +351,7 @@
     const schedule = () => {
         if (queued) return;
         queued = true;
-        requestAnimationFrame(() => { queued = false; ensure(); });
+        setTimeout(() => { queued = false; ensure(); }, 50);
     };
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('hashchange', schedule);
