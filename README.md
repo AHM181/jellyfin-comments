@@ -60,6 +60,13 @@ editing, deleting, permissions and rate limits.
 `tests/ui-test.html` shows the comment section on a stand-in page with a stand-in service. Serve the
 project folder (`python -m http.server 8099`) and open `http://127.0.0.1:8099/tests/ui-test.html`.
 
+## Extras
+
+`extras/` holds the other JS Injector scripts running on this server, kept here for safekeeping:
+
+- `subtitle-size.js`: subtitle size and position controls in the player (**Aa** button, `[ ]`, Shift+↑/↓)
+- `pause-screen.js`: the pause screen shown after a video is paused for 30 seconds
+
 ## Limits
 
 - Only the Jellyfin **web app and desktop app** show the section. The phone and TV apps don't run
