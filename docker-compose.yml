@@ -1,0 +1,20 @@
+services:
+  jellyfin-comments:
+    build: ./service
+    image: jellyfin-comments:latest
+    container_name: jellyfin-comments
+    restart: unless-stopped
+    environment:
+      # Where this container reaches Jellyfin. The VM's address works from any
+      # Docker network; if both containers share a network you can use the
+      # Jellyfin container's name instead, e.g. http://jellyfin:8096
+      JELLYFIN_URL: http://192.168.100.17:8096
+      DB_PATH: /data/comments.db
+      PORT: "8097"
+    ports:
+      - "8097:8097"
+    volumes:
+      - comments-data:/data
+
+volumes:
+  comments-data:

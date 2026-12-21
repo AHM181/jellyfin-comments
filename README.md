@@ -1,0 +1,67 @@
+# Jellyfin Comments & Ratings
+
+Adds an always-open **Comments & Ratings** section to the bottom of every movie,
+series, season and episode page in the Jellyfin web app:
+
+- 1–5 star ratings, with the average shown at the top
+- comments, with **replies** (one level; replying to a reply joins the same conversation and @mentions the person)
+- spoiler marking (blurred until clicked)
+- edit and delete your own comments; admins can delete any comment
+- Arabic and other right-to-left text shown correctly
+
+It has two parts:
+
+| Part | What it is |
+|---|---|
+| `service/` | A tiny Python API (standard library only) in Docker. Stores comments in SQLite and checks every request against Jellyfin: who the user is, whether they're an admin, and whether they can see that item. |
+| `web/comments.js` | The page script, added through the **JavaScript Injector** plugin. |
+
+## Deploy the service (Portainer)
+
+1. Build the image from `service/` (Portainer → Images → Build a new image → upload a tar of `service/`,
+   name it `jellyfin-comments:latest`), or let a Git-based stack build it from `docker-compose.yml`.
+2. Create a stack from `docker-compose.yml`. Check `JELLYFIN_URL` points at your Jellyfin.
+3. Open `http://<server>:8097/health`. It should say `{"ok": true}`.
+
+Comments are kept in the `comments-data` Docker volume (`/data/comments.db`).
+
+## Add the page script
+
+Dashboard → JS Injector → **Add Script**, name it "Comments & Ratings", paste `web/comments.js`, tick
+**Enabled**, Save, then refresh the browser.
+
+By default the script calls the service at the same host as Jellyfin on port **8097**. If users reach
+Jellyfin through a domain or reverse proxy, expose the service there too and set the address at the top
+of the script (`window.JF_COMMENTS_URL`, or edit the `API` line).
+
+## API
+
+All requests send the user's Jellyfin token in the `X-Jellyfin-Token` header.
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/health` | | |
+| GET | `/items/{itemId}/comments` | | conversations (newest first) with replies, rating summary, and `me` |
+| POST | `/items/{itemId}/comments` | `{body, rating?, spoiler?, parentId?}` | replies never carry a rating |
+| PATCH | `/comments/{id}` | `{body?, rating?, spoiler?}` | own comments only |
+| DELETE | `/comments/{id}` | | own comments, or any comment for admins; removes replies too |
+
+Limits: 4000 characters per comment, 6 posts a minute and 60 an hour per user.
+
+## Tests
+
+```bash
+python tests/test_service.py
+```
+
+Runs the service against a fake Jellyfin and checks sign-in, item access, posting, replies, ratings,
+editing, deleting, permissions and rate limits.
+
+`tests/ui-test.html` shows the comment section on a stand-in page with a stand-in service. Serve the
+project folder (`python -m http.server 8099`) and open `http://127.0.0.1:8099/tests/ui-test.html`.
+
+## Limits
+
+- Only the Jellyfin **web app and desktop app** show the section. The phone and TV apps don't run
+  injected scripts.
+- If Jellyfin is served over HTTPS, the service must be too, or browsers will block it.

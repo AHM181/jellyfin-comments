@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comments UI test</title>
+<style>
+  /* rough stand-in for Jellyfin's dark theme */
+  body { margin: 0; background: #101010; color: #ddd; font-family: "Noto Sans", system-ui, sans-serif; }
+  .padded-left { padding-left: 3.3%; } .padded-right { padding-right: 3.3%; }
+  .sectionTitle { font-size: 1.4em; font-weight: 500; }
+  .fake-content { padding: 2em 3.3%; opacity: .5; }
+</style>
+</head>
+<body>
+<!-- Mimics the parts of Jellyfin's details page that comments.js looks for -->
+<div class="page itemDetailPage">
+  <div class="detailPageWrapperContainer">
+    <div class="fake-content">Season details, episodes, cast… (stand-in)</div>
+  </div>
+</div>
+<script>
+  // Minimal stand-in for Jellyfin's ApiClient
+  const ME = '3628485b546d4c49a9138e09fdaeb081';
+  window.ApiClient = {
+    getCurrentUserId: () => ME,
+    accessToken: () => 'test-token',
+    getItem: async () => ({ Type: 'Season' }),
+    getUrl: (path) => '/missing-avatar/' + path
+  };
+  location.hash = '#/details?id=ae7340770f2fd82130212bd1d39122a1';
+</script>
+<script src="mock-service.js"></script>
+<script src="../web/comments.js"></script>
+</body>
+</html>
