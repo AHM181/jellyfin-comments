@@ -21,15 +21,15 @@
     // ---------------------------------------------------------------- styles
     const css = document.createElement('style');
     css.textContent = `
-.jfc { margin: 2.5em 0 3em; max-width: 60em; }
-.jfc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4em 1em; margin-bottom: 1.2em; }
-.jfc-head h2 { margin: 0; }
-.jfc-summary { opacity: .8; font-size: .95em; }
+.jfc { margin: 2.5em 0 1.5em; padding-top: 2em; border-top: 1px solid rgba(255,255,255,.1); font-size: 1.15em; box-sizing: border-box; width: 100%; }
+.jfc-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .35em; margin-bottom: 1.6em; }
+.jfc-head h2 { margin: 0; font-size: 1.8em; }
+.jfc-summary { opacity: .8; font-size: 1em; }
 .jfc-summary .jfc-gold { color: #f5c518; font-weight: 600; }
 .jfc-list { display: flex; flex-direction: column; gap: 1.1em; margin-bottom: 1.6em; }
 .jfc-empty, .jfc-note { opacity: .65; padding: .6em 0; }
 .jfc-c { display: flex; gap: .8em; }
-.jfc-av { flex: 0 0 auto; width: 2.6em; height: 2.6em; border-radius: 50%; object-fit: cover;
+.jfc-av { flex: 0 0 auto; width: 3em; height: 3em; border-radius: 50%; object-fit: cover;
   background: #3a3a3a; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #fff; }
 .jfc-replies .jfc-av { width: 2.1em; height: 2.1em; font-size: .85em; }
 .jfc-main { flex: 1 1 auto; min-width: 0; }
@@ -319,6 +319,17 @@
         return typeCache[id];
     }
 
+    // Full width, right above Cast & Crew (the page's secondary container);
+    // at the bottom if a page has no such container.
+    function place(container, section) {
+        const castAndMore = container.querySelector(':scope > .detailPageSecondaryContainer');
+        if (castAndMore) {
+            if (section.nextElementSibling !== castAndMore) container.insertBefore(section, castAndMore);
+        } else if (container.lastElementChild !== section) {
+            container.append(section);
+        }
+    }
+
     let busy = false;
     async function ensure() {
         if (busy) return;
@@ -329,7 +340,7 @@
 
         let section = container.querySelector(':scope > .jfc');
         if (section && section.dataset.itemId === id) {
-            if (container.lastElementChild !== section) container.append(section); // keep it at the bottom
+            place(container, section); // Jellyfin may have re-rendered around it
             return;
         }
         busy = true;
@@ -345,7 +356,7 @@
                 h('div', { class: 'jfc-list' }, h('div', { class: 'jfc-note', text: 'Loading comments…' })),
                 h('div', { class: 'jfc-compose', hidden: true }));
             section.dataset.itemId = id;
-            container.append(section);
+            place(container, section);
             load(section, id);
         } finally {
             busy = false;
