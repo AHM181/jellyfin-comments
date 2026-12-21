@@ -8,9 +8,14 @@
     if (window.__jfCommentsLoaded) return;
     window.__jfCommentsLoaded = true;
 
-    // Where the comments service is. Default: same host as Jellyfin, port 8097.
-    // If you put it behind a reverse proxy, set this to its URL instead.
-    const API = window.JF_COMMENTS_URL || `${location.protocol}//${location.hostname}:8097`;
+    // Where the comments service is, depending on the address Jellyfin was opened with.
+    // A secure (https) page can only call a secure service, so the public domain
+    // gets its own Cloudflare address; on the home network it's the VM's port 8097.
+    const SERVICE_FOR_HOST = {
+        'jellyfin.rexfightme.vip': 'https://comments.rexfightme.vip'
+    };
+    const API = window.JF_COMMENTS_URL || SERVICE_FOR_HOST[location.hostname] ||
+        `${location.protocol}//${location.hostname}:8097`;
     const MAX_CHARS = 4000;
 
     // ---------------------------------------------------------------- styles
