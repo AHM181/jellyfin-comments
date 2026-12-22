@@ -62,13 +62,41 @@ class FakeJellyfin(BaseHTTPRequestHandler):
         return self.reply(404)
 
 
+mal_calls = []
+MAL_DOWN = threading.Event()
+
+
+class FakeMal(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        mal_calls.append(self.path)
+        anime = self.path.split("/anime/")[1].split("?")[0]
+        status, data = 200, {"52991": {"id": 52991, "mean": 9.24, "num_scoring_users": 900}, "7": {"id": 7}}.get(anime)
+        if self.headers.get("X-MAL-CLIENT-ID") != "test-client":
+            status = 403
+        elif MAL_DOWN.is_set():
+            status = 500
+        elif data is None:
+            status = 404
+        body = json.dumps(data or {}).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+mal = ThreadingHTTPServer(("127.0.0.1", 18098), FakeMal)
+threading.Thread(target=mal.serve_forever, daemon=True).start()
 jf = ThreadingHTTPServer(("127.0.0.1", 18096), FakeJellyfin)
 threading.Thread(target=jf.serve_forever, daemon=True).start()
 
 tmp = tempfile.mkdtemp()
 DB = os.path.join(tmp, "c.db")
-env = dict(os.environ, JELLYFIN_URL="http://127.0.0.1:18096", JELLYFIN_PUBLIC_URL="https://jf.example", DB_PATH=DB, PORT="18097")
-proc = subprocess.Popen([sys.executable, "-I", SERVICE], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+env = dict(os.environ, JELLYFIN_URL="http://127.0.0.1:18096", JELLYFIN_PUBLIC_URL="https://jf.example", DB_PATH=DB, PORT="18097",
+           MAL_CLIENT_ID="test-client", MAL_API_URL="http://127.0.0.1:18098")
+proc = subprocess.Popen([sys.executable, "-I", SERVICE], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 BASE = "http://127.0.0.1:18097"
 
 
@@ -217,6 +245,29 @@ try:
 
     s, body, headers = call("GET", f"/img/{SERIES}", raw=True)
     check("poster passes through", s == 200 and body == PNG and headers["Content-Type"] == "image/png", (s, headers.get("Content-Type")))
+
+    # ---- MyAnimeList scores
+    s, _ = call("GET", "/mal/52991")
+    check("score needs sign-in", s == 401 and not mal_calls, (s, mal_calls))
+    s, m = call("GET", "/mal/52991", "tokenalice")
+    check("score comes from MyAnimeList", s == 200 and m == {"score": 9.24, "votes": 900}, (s, m))
+    call("GET", "/mal/52991", "tokenbob")
+    check("score is cached", len(mal_calls) == 1, mal_calls)
+    s, m = call("GET", "/mal/7", "tokenalice")
+    check("anime without a score yet", s == 200 and m["score"] is None, (s, m))
+    s, _ = call("GET", "/mal/404", "tokenalice")
+    check("unknown anime -> 404", s == 404, s)
+    MAL_DOWN.set()
+    s, _ = call("GET", "/mal/8", "tokenalice")
+    check("MyAnimeList down -> 502", s == 502, s)
+    con = sqlite3.connect(DB)
+    con.execute("UPDATE mal_scores SET fetched_at = 0")
+    con.commit()
+    con.close()
+    s, m = call("GET", "/mal/52991", "tokenalice")
+    check("old score is used while MyAnimeList is down", s == 200 and m["score"] == 9.24, (s, m))
+    s, _ = call("GET", "/mal/../x", "tokenalice")
+    check("bad anime id -> 404", s == 404, s)
 
     # ---- deleting and limits
     s, _ = call("DELETE", f"/comments/{b1['id']}", "tokenalice")

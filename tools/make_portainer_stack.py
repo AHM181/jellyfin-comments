@@ -29,6 +29,8 @@ services:
       JELLYFIN_URL: http://192.168.100.17:8096
       # Address people open Jellyfin with, for "Open in Jellyfin" links on the history page
       JELLYFIN_PUBLIC_URL: https://jellyfin.rexfightme.vip
+      # MyAnimeList API client ID (myanimelist.net/apiconfig), for anime scores
+      MAL_CLIENT_ID: "${{MAL_CLIENT_ID:-}}"
       DB_PATH: /data/comments.db
       PORT: "8097"
       PYTHONUNBUFFERED: "1"

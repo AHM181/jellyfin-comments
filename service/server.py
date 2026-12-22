@@ -16,6 +16,7 @@ Environment:
                        (default: the history page's host on port 8096)
   DB_PATH              SQLite file (default /data/comments.db)
   PORT                 listen port (default 8097)
+  MAL_CLIENT_ID        MyAnimeList API client ID, for anime scores (optional)
   HISTORY_HTML         history page, used when history.html isn't next to this file
 """
 import json
@@ -34,6 +35,8 @@ JELLYFIN_URL = os.environ.get("JELLYFIN_URL", "http://jellyfin:8096").rstrip("/"
 JELLYFIN_PUBLIC_URL = os.environ.get("JELLYFIN_PUBLIC_URL", "").rstrip("/")
 DB_PATH = os.environ.get("DB_PATH", "/data/comments.db")
 PORT = int(os.environ.get("PORT", "8097"))
+MAL_CLIENT_ID = os.environ.get("MAL_CLIENT_ID", "").strip()
+MAL_API_URL = os.environ.get("MAL_API_URL", "https://api.myanimelist.net/v2").rstrip("/")
 
 MAX_BODY_CHARS = 4000
 MAX_REQUEST_BYTES = 32 * 1024
@@ -43,6 +46,7 @@ LOGIN_ATTEMPTS_PER_5_MIN = 10
 AUTH_CACHE_SECONDS = 300
 ACCESS_CACHE_SECONDS = 600
 SESSION_DAYS = 30
+MAL_CACHE_SECONDS = 12 * 3600
 HISTORY_PAGE_MAX = 50
 
 ITEM_ID_RE = re.compile(r"^[0-9a-fA-F]{32}$")
@@ -87,6 +91,12 @@ db.executescript(
         token      TEXT NOT NULL,
         user_id    TEXT NOT NULL,
         created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS mal_scores (
+        id         INTEGER PRIMARY KEY,
+        score      REAL,
+        votes      INTEGER,
+        fetched_at INTEGER NOT NULL
     );
     """
 )
@@ -204,6 +214,34 @@ def visible_item(user, token, item_id):
         with cache_lock:
             access_cache[key] = (now + ACCESS_CACHE_SECONDS, info)
     return info
+
+
+# ---------------------------------------------------------------- myanimelist
+
+def mal_score(mal_id):
+    """(status, score) of an anime on MyAnimeList; an old score is better than none."""
+    rows = query("SELECT * FROM mal_scores WHERE id = ?", (mal_id,))
+    saved = {"score": rows[0]["score"], "votes": rows[0]["votes"]} if rows else None
+    if saved and rows[0]["fetched_at"] > time.time() - MAL_CACHE_SECONDS:
+        return 200, saved
+    if not MAL_CLIENT_ID:
+        return (200, saved) if saved else (503, None)
+    req = urllib.request.Request("%s/anime/%d?fields=mean,num_scoring_users" % (MAL_API_URL, mal_id),
+                                 headers={"X-MAL-CLIENT-ID": MAL_CLIENT_ID})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return 404, None
+        print("MyAnimeList answered %d" % e.code, flush=True)
+        return (200, saved) if saved else (502, None)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return (200, saved) if saved else (502, None)
+    score = {"score": data.get("mean"), "votes": data.get("num_scoring_users")}
+    execute("INSERT OR REPLACE INTO mal_scores (id, score, votes, fetched_at) VALUES (?, ?, ?, ?)",
+            (mal_id, score["score"], score["votes"], int(time.time())))
+    return 200, score
 
 
 # ---------------------------------------------------------------- rate limits
@@ -511,6 +549,14 @@ class Handler(BaseHTTPRequestHandler):
             if user:
                 self.send(200, history(user, token, parse_qs(url.query)))
             return
+        if len(parts) == 2 and parts[0] == "mal" and re.match(r"^[0-9]{1,8}$", parts[1]):
+            user, _ = self.auth()
+            if not user:
+                return
+            status, score = mal_score(int(parts[1]))
+            if score is None:
+                return self.error(status, "no MyAnimeList score available")
+            return self.send(200, score)
         if len(parts) == 3 and parts[0] == "items" and parts[2] == "comments":
             item_id = parts[1].lower()
             if not ITEM_ID_RE.match(item_id):

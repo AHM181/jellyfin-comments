@@ -15,12 +15,13 @@ user signs in there with their Jellyfin account and sees all comments, newest fi
 (shows or movies, person, rated only, one title). They only see comments on titles they're allowed to watch. The
 password is checked by Jellyfin and never stored; the page keeps a 30-day sign-in cookie.
 
-It has two parts:
+It has these parts:
 
 | Part | What it is |
 |---|---|
 | `service/` | A tiny Python API (standard library only) in Docker. Stores comments in SQLite and checks every request against Jellyfin: who the user is, whether they're an admin, and whether they can see that item. |
 | `web/comments.js` | The page script, added through the **JavaScript Injector** plugin. |
+| `web/anime-info.js` | A second page script: MyAnimeList scores and a next-episode countdown on anime pages. |
 
 ## Deploy the service (Portainer)
 
@@ -40,6 +41,17 @@ By default the script calls the service at the same host as Jellyfin on port **8
 Jellyfin through a domain or reverse proxy, expose the service there too and set the address at the top
 of the script (`window.JF_COMMENTS_URL`, or edit the `API` line).
 
+## Anime scores and countdown
+
+Add `web/anime-info.js` in JS Injector the same way, named "Anime info". Shows are matched by the AniDB or
+AniList ID Jellyfin already has for them; anything else keeps its usual rating.
+
+- **Countdown**: works by itself, using AniList's air times. A show's page also covers its later seasons.
+- **MyAnimeList score** (shows and seasons): the service asks MyAnimeList's official API, which needs a free
+  client ID. Create one at `https://myanimelist.net/apiconfig`, then add it to the Portainer stack as the
+  environment variable `MAL_CLIENT_ID` and update the stack. Scores are kept for 12 hours. Without the ID,
+  Jellyfin's own rating stays.
+
 ## API
 
 All requests send the user's Jellyfin token in the `X-Jellyfin-Token` header.
@@ -56,6 +68,7 @@ All requests send the user's Jellyfin token in the `X-Jellyfin-Token` header.
 | POST | `/api/logout` | | ends the session (and the Jellyfin session it opened) |
 | GET | `/api/me` | | who is signed in, and the public Jellyfin address |
 | GET | `/api/history` | | `?offset&limit&q&kind=shows\|movies&user&title&rated=1`; cookie or token |
+| GET | `/mal/{animeId}` | | MyAnimeList `{score, votes}`; score is null when there isn't one yet |
 | GET | `/img/{itemId}` | | the item's poster, passed through from Jellyfin |
 
 Limits: 4000 characters per comment, 6 posts a minute and 60 an hour per user.
