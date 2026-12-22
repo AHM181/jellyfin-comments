@@ -44,7 +44,8 @@ of the script (`window.JF_COMMENTS_URL`, or edit the `API` line).
 ## Anime scores and countdown
 
 Add `web/anime-info.js` in JS Injector the same way, named "Anime info". Shows are matched by the AniDB or
-AniList ID Jellyfin already has for them; anything else keeps its usual rating.
+AniList ID Jellyfin already has for them, or else by exact Japanese title and year; anything that can't be
+matched keeps its usual rating.
 
 - **Countdown**: works by itself, using AniList's air times. A show's page also covers its later seasons.
 - **MyAnimeList score** (shows and seasons): the service asks MyAnimeList's official API, which needs a free

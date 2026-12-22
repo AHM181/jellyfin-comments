@@ -53,18 +53,56 @@
         return res.json();
     }
 
-    // { mal, anilist } for a Jellyfin show or season, or null when it isn't anime.
+    async function askAniList(query, variables) {
+        const res = await getJson('https://graphql.anilist.co', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ query, variables })
+        });
+        return (res && res.data.Page.media) || [];
+    }
+
+    // By title, for shows without a usable ID: only an exact title from the same year counts
+    async function findByTitle(item) {
+        const plain = (s) => (s || '').toLowerCase().replace(/\(\d{4}\)\s*$/, '').replace(/[^\p{L}\p{N}]/gu, '');
+        for (const title of new Set([item.OriginalTitle, item.Name])) {
+            if (!plain(title) || !item.ProductionYear) continue;
+            const found = await askAniList(`query ($s: String) { Page(perPage: 10) { media(search: $s, type: ANIME) {
+                id idMal startDate { year } title { romaji english native } synonyms } } }`,
+                { s: title.replace(/\(\d{4}\)\s*$/, '').trim() });
+            const match = found.find((m) => m.idMal && Math.abs(m.startDate.year - item.ProductionYear) <= 1 &&
+                [m.title.native, m.title.romaji, m.title.english, ...m.synonyms].some((x) => plain(x) === plain(title)));
+            if (match) return { mal: match.idMal, anilist: match.id };
+        }
+        return null;
+    }
+
+    // { mal, anilist } for a Jellyfin show or season; both null when it isn't anime.
     // AniDB goes first: each season has its own AniDB ID here.
     function animeIds(item) {
-        const p = item.ProviderIds || {};
-        const source = p.AniDB ? `anidb_id=${p.AniDB}` : p.AniList ? `anilist_id=${p.AniList}` : null;
-        if (!source) return null;
-        return cached(source, async () => {
-            const data = await getJson(`https://api.ani.zip/mappings?${encodeURI(source)}`);
-            const m = (data && data.mappings) || {};
-            return { mal: m.mal_id || null, anilist: m.anilist_id || Number(p.AniList) || null };
+        return cached(`ids-${item.Id}`, async () => {
+            const p = item.ProviderIds || {};
+            const source = p.AniDB ? `anidb_id=${p.AniDB}` : p.AniList ? `anilist_id=${p.AniList}` : null;
+            if (source) {
+                const data = await getJson(`https://api.ani.zip/mappings?${encodeURI(source)}`);
+                const m = (data && data.mappings) || {};
+                if (m.mal_id) return { mal: m.mal_id, anilist: m.anilist_id || Number(p.AniList) || null };
+            }
+            if (p.AniList) {
+                const [m] = await askAniList('query ($id: Int) { Page { media(id: $id, type: ANIME) { id idMal } } }',
+                    { id: Number(p.AniList) });
+                if (m) return { mal: m.idMal, anilist: m.id };
+            }
+            if (item.Type === 'Season') {
+                // A first season without its own entry is the show's entry
+                return item.IndexNumber === 1 ? animeIds(await jellyfinItem(item.SeriesId)) : { mal: null, anilist: null };
+            }
+            const isAnime = source || /[\u3040-\u30ff\u4e00-\u9fff]/.test(item.OriginalTitle || '');
+            return (isAnime && await findByTitle(item)) || { mal: null, anilist: null };
         }, (v) => Date.now() + (v.mal ? 30 * 24 : 24) * HOUR);
     }
+
+    const jellyfinItem = (id) => window.ApiClient.getItem(window.ApiClient.getCurrentUserId(), id);
 
     const AIRING_QUERY = `query ($ids: [Int]) { Page(perPage: 50) { media(id_in: $ids, type: ANIME) {
         id title { english romaji } nextAiringEpisode { airingAt episode }
@@ -77,13 +115,9 @@
             let ids = [anilistId];
             let best = null;
             for (let step = 0; ids.length && step < MAX_SEQUEL_STEPS; step++) {
-                const res = await getJson('https://graphql.anilist.co', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                    body: JSON.stringify({ query: AIRING_QUERY, variables: { ids } })
-                });
+                const media = await askAniList(AIRING_QUERY, { ids });
                 ids = [];
-                for (const m of (res && res.data.Page.media) || []) {
+                for (const m of media) {
                     const n = m.nextAiringEpisode;
                     if (n && (!best || n.airingAt < best.airingAt)) {
                         best = { airingAt: n.airingAt, episode: n.episode,
@@ -163,17 +197,17 @@
     async function load(id) {
         const info = infoFor[id] = {};
         try {
-            const item = await window.ApiClient.getItem(window.ApiClient.getCurrentUserId(), id);
+            const item = await jellyfinItem(id);
             if (item.Type !== 'Series' && item.Type !== 'Season') return;
             if (item.Type === 'Season' && !item.IndexNumber) return; // specials
             const ids = await animeIds(item);
-            if (!ids) return;
             await Promise.all([
-                ids.mal && malScore(ids.mal).then((score) => { info.malId = ids.mal; info.score = score; }).catch(() => {}),
+                ids.mal && malScore(ids.mal).then((score) => { info.malId = ids.mal; info.score = score; }),
                 ids.anilist && nextEpisode(ids.anilist, item.Type === 'Series').then((next) => { info.next = next; })
             ]);
         } catch (e) {
             console.warn('[anime-info]', e);
+            setTimeout(() => { delete infoFor[id]; }, 60e3); // a site was busy: try again on the next visit
         } finally {
             schedule();
         }
