@@ -2,8 +2,8 @@
 // Adds an "Aa" button to the video player and keyboard shortcuts:
 //   ]  bigger          [  smaller          \  normal size
 //   Shift+↑  higher    Shift+↓  lower
-// Works on text subtitles (SRT, VTT, embedded text). Styled ASS/SSA and
-// image-based (PGS/VobSub) subtitles are drawn as pictures and can't be changed.
+// Works on text subtitles (SRT, VTT, embedded text) and styled ASS/SSA ones.
+// Image-based (PGS/VobSub) subtitles are pictures and can't be changed.
 // Plays along with the Jellyfin Enhanced plugin: the size here multiplies the
 // size picked in Jellyfin Enhanced's subtitle settings.
 (function () {
@@ -75,7 +75,188 @@
     const style = document.createElement('style');
     style.id = 'subtitle-size-override';
 
+    // ---- Styled ASS/SSA subtitles ----
+    // Jellyfin draws these on a canvas from a worker, out of CSS's reach. So send
+    // that worker an edited copy of the subtitle file. Only spoken lines change:
+    // signs placed at an exact spot on the picture stay as they are.
+    const ASS_TAG = '__subsize';
+
+    // Old SSA numbering: 1-3 bottom, 5-7 top, 9-11 middle. ASS: 1-3, 7-9, 4-6.
+    const fromSsaAlign = (a) => (a >= 9 ? a - 5 : a >= 5 ? a + 2 : a);
+
+    function editAss(text, factor, up) { // up = share of the screen height to move up
+        const lines = text.split(/\r?\n/);
+        const header = (name) => {
+            const line = lines.find(l => l.toLowerCase().startsWith(name.toLowerCase() + ':'));
+            return line ? parseFloat(line.slice(name.length + 1)) || 0 : 0;
+        };
+        const resX = header('PlayResX');
+        const height = header('PlayResY') || (resX ? resX * 3 / 4 : 288);
+        const shift = up * height;
+        const maxMargin = height * 0.2; // further up than this is a sign, not speech
+        const num = (n) => String(+n.toFixed(2));
+        const fieldsOf = (line) => line.slice(line.indexOf(':') + 1).split(',').map(s => s.trim());
+        const cleanName = (s) => s.trim().replace(/^\*+/, '');
+        const moved = (margin) => String(Math.max(0, Math.round(margin + shift)));
+
+        const styles = {};
+        const out = [];
+        let section = '', styleCols = [], eventCols = [];
+        for (const line of lines) {
+            const head = line.match(/^\s*\[(.+?)\]/);
+            if (head) section = head[1].toLowerCase();
+            const inStyles = /^v4\+? styles/.test(section);
+
+            if (inStyles && /^Format:/i.test(line)) styleCols = fieldsOf(line).map(s => s.toLowerCase());
+            else if (section === 'events' && /^Format:/i.test(line)) eventCols = fieldsOf(line).map(s => s.toLowerCase());
+            else if (inStyles && /^Style:/i.test(line)) {
+                const values = fieldsOf(line);
+                const at = (name) => styleCols.indexOf(name);
+                const name = cleanName(values[at('name')] || '');
+                let align = parseInt(values[at('alignment')], 10) || 2;
+                if (!section.includes('+')) align = fromSsaAlign(align);
+                const margin = parseFloat(values[at('marginv')]) || 0;
+                styles[name] = { align, margin };
+                out.push(line);
+
+                // A resized copy for the spoken lines; signs keep the original style
+                values[at('name')] = name + ASS_TAG;
+                for (const col of ['fontsize', 'outline', 'shadow']) {
+                    if (at(col) >= 0) values[at(col)] = num((parseFloat(values[at(col)]) || 0) * factor);
+                }
+                if (align <= 3 && at('marginv') >= 0) values[at('marginv')] = moved(margin);
+                out.push('Style: ' + values.join(','));
+                continue;
+            } else if (section === 'events' && /^Dialogue:/i.test(line)) {
+                out.push(editLine(line));
+                continue;
+            }
+            out.push(line);
+        }
+        return out.join('\n');
+
+        function editLine(line) {
+            const parts = line.slice(line.indexOf(':') + 1).split(',');
+            const textAt = eventCols.length - 1; // the text comes last and may contain commas
+            const styleAt = eventCols.indexOf('style'), marginAt = eventCols.indexOf('marginv');
+            if (styleAt < 0 || parts.length <= textAt) return line;
+            let body = parts.slice(textAt).join(',');
+            let name = cleanName(parts[styleAt]);
+            if (!styles[name]) name = 'Default';
+            const style = styles[name];
+            if (!style || /\\(pos|move|org|i?clip)\s*\(|\\p[1-9]/.test(body)) return line;
+
+            const an = body.match(/\\an([1-9])/), a = body.match(/\\a(\d+)/);
+            const align = an ? +an[1] : a ? fromSsaAlign(+a[1]) : style.align;
+            const own = marginAt >= 0 ? parseFloat(parts[marginAt]) || 0 : 0;
+            if ((align >= 4 && align <= 6) || (own || style.margin) > maxMargin) return line;
+
+            parts[styleAt] = name + ASS_TAG;
+            if (marginAt >= 0) {
+                // 0 means "use the style's margin", so never write a plain 0 by accident
+                if (align <= 3 && (own || style.align > 3)) parts[marginAt] = String(Math.max(1, +moved(own || style.margin)));
+                else if (align > 3 && !own && style.align <= 3) parts[marginAt] = String(Math.max(1, Math.round(style.margin)));
+            }
+            body = body.replace(/\{[^}]*\}/g, tags => tags
+                .replace(/\\fs(\d+(?:\.\d+)?)/g, (m, size) => '\\fs' + num(size * factor))
+                .replace(/\\r([^\\}]+)/g, (m, other) => styles[cleanName(other)] ? '\\r' + cleanName(other) + ASS_TAG : m));
+            return line.slice(0, line.indexOf(':') + 1) + parts.slice(0, textAt).concat(body).join(',');
+        }
+    }
+
+    let ass = null; // the running renderer: { worker, post, url, content, ready, edited, redraw }
+    let assTimer;
+
+    function applyAss() {
+        clearTimeout(assTimer);
+        assTimer = setTimeout(async () => {
+            const cur = ass;
+            const normal = scale === null && pos === POS_DEFAULT;
+            if (!cur || !cur.ready || (normal && !cur.edited)) return;
+            try {
+                if (cur.content == null) {
+                    const res = await fetch(cur.url);
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    cur.content = await res.text();
+                }
+                if (cur !== ass) return; // another video or track started meanwhile
+                const content = scale === null && pos === POS_DEFAULT ? cur.content
+                    : editAss(cur.content, scale || 1, (POS_DEFAULT - pos) / 100);
+                cur.edited = true;
+                cur.post({ target: 'set-track', content });
+                // The next minutes are already drawn at the old size. The renderer only
+                // drops those when its size changes, so shrink it and put it back. Even
+                // then it keeps the next few seconds, counted from the video's time, so
+                // show it a time long before the start while it shrinks.
+                const canvas = document.querySelector('.libassjs-canvas');
+                const video = document.querySelector('video.htmlvideoplayer');
+                if (canvas && canvas.width && video) {
+                    Object.defineProperty(video, 'currentTime', { configurable: true, get: () => -1e6 });
+                    try {
+                        cur.worker.dispatchEvent(new MessageEvent('message', { data: {
+                            target: 'canvas', op: 'resize',
+                            width: Math.ceil(canvas.width / 2), height: Math.ceil(canvas.height / 2)
+                        } }));
+                    } finally { delete video.currentTime; }
+                    window.dispatchEvent(new Event('resize'));
+                    if (cur.redraw) cur.redraw(); // forget the line on screen too
+                }
+            } catch (e) { console.warn('Subtitle size: could not change the ASS subtitles', e); }
+        }, 150);
+    }
+
+    // Notice when Jellyfin starts its ASS renderer
+    function watchAss(worker) {
+        const post = worker.postMessage.bind(worker);
+        const cur = { worker, post, url: null, content: null, ready: false, edited: false, redraw: null };
+
+        // The renderer sets itself up between creating its worker and the first
+        // 'worker-init' message. Catch its "video was seeked" step on the way: that
+        // makes it redraw the current line.
+        const listen = EventTarget.prototype.addEventListener;
+        const stopListening = () => { EventTarget.prototype.addEventListener = listen; };
+        EventTarget.prototype.addEventListener = function (type, fn, ...rest) {
+            if (type === 'seeked' && this instanceof HTMLVideoElement) cur.redraw = fn;
+            return listen.call(this, type, fn, ...rest);
+        };
+        queueMicrotask(stopListening);
+
+        worker.postMessage = function (msg, ...rest) {
+            if (msg && msg.target === 'worker-init') {
+                stopListening();
+                cur.url = msg.subUrl;
+                cur.content = msg.subContent || null;
+                ass = cur;
+            } else if (msg && (msg.target === 'set-track' || msg.target === 'set-track-by-url')) {
+                cur.url = msg.url || null;
+                cur.content = msg.content || null;
+                cur.edited = false;
+                applyAss();
+            } else if (msg && (msg.target === 'destroy' || msg.target === 'free-track')) {
+                if (ass === cur) ass = null;
+            }
+            return post(msg, ...rest);
+        };
+        worker.addEventListener('message', (e) => {
+            // Its first drawn frame means the subtitle file is loaded
+            if (!cur.ready && e.data && e.data.target === 'canvas') {
+                cur.ready = true;
+                applyAss();
+            }
+        });
+    }
+    if (window.Worker) {
+        window.Worker = new Proxy(window.Worker, {
+            construct(target, args, newTarget) {
+                const worker = Reflect.construct(target, args, newTarget);
+                if (/subtitles-octopus/.test(String(args[0]))) watchAss(worker);
+                return worker;
+            }
+        });
+    }
+
     function applyStyle() {
+        applyAss();
         let text = '';
         if (!enhancedActive()) {
             if (scale !== null) {
@@ -164,7 +345,9 @@
         return !!document.querySelector('.videoPlayerContainer:not(.hide) video, video.htmlvideoplayer');
     }
 
-    document.addEventListener('keydown', (e) => {
+    // Listen on window, ahead of Jellyfin Enhanced: it uses [ and ] for subtitle
+    // timing, so without this each press would also shift the subtitles by 0.1 s.
+    window.addEventListener('keydown', (e) => {
         if (!playerOpen() || e.ctrlKey || e.altKey || e.metaKey) return;
         const t = e.target;
         if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -175,7 +358,7 @@
         else if (e.shiftKey && e.key === 'ArrowDown') move(-POS_STEP);
         else return;
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
     }, true);
 
     // ---- On-screen button in the player controls ----
