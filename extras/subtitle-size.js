@@ -276,10 +276,10 @@
             enhanced().currentSettings.subtitleVerticalPosition = pos;
             if (document.querySelector('video')) enhanced().applySavedStylesWhenReady?.();
         }
-        const label = document.querySelector('.subSizePanel .subSizeValue');
-        if (label) label.textContent = scale === null ? '100%' : Math.round(scale * 100) + '%';
-        const posLabel = document.querySelector('.subSizePanel .subPosValue');
-        if (posLabel) posLabel.textContent = posText();
+        document.querySelectorAll('.subSizePanel .subSizeValue').forEach(el => {
+            el.textContent = scale === null ? '100%' : Math.round(scale * 100) + '%';
+        });
+        document.querySelectorAll('.subSizePanel .subPosValue').forEach(el => { el.textContent = posText(); });
     }
 
     const posText = () => (100 - pos) + '% up';
@@ -378,9 +378,13 @@
         '.subSizePanel .subSizeValue,.subSizePanel .subPosValue{min-width:4.2em;text-align:center;color:#fff}';
     document.head.appendChild(panelCss);
 
-    function addButton() {
-        const subBtn = document.querySelector('.videoOsdBottom .btnSubtitles');
-        if (!subBtn || subBtn.parentElement.querySelector('.subSizeWrap')) return;
+    // Jellyfin keeps the previous video's controls in the page, hidden, so there
+    // can be several sets: each one needs its button.
+    function addButtons() {
+        document.querySelectorAll('.videoOsdBottom .btnSubtitles').forEach(addButton);
+    }
+    function addButton(subBtn) {
+        if (subBtn.parentElement.querySelector('.subSizeWrap')) return;
 
         const wrap = document.createElement('div');
         wrap.className = 'subSizeWrap';
@@ -429,7 +433,7 @@
     new MutationObserver(() => {
         ensureCustomStyling();
         hookEnhanced();
-        addButton();
+        addButtons();
     }).observe(document.body, { childList: true, subtree: true });
 
     ensureCustomStyling();
